@@ -1,4 +1,6 @@
 FROM python:3.11-slim
+LABEL org.opencontainers.image.source="https://github.com/PandianAnand/AI-Powered-Resume-Matching-System" \
+      org.opencontainers.image.description="TalentSearch synthetic retrieval demonstration"
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 HF_HOME=/app/cache DEMO_DB=/app/runtime/demo.db
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
