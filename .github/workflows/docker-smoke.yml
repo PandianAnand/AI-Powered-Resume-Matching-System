@@ -4,6 +4,9 @@ permissions:
   contents: read
 jobs:
   container:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -33,6 +36,20 @@ jobs:
                   data = json.load(response)
                   assert data["synthetic"] and data["method"] == method and len(data["results"]) == 5
           PY
+      - name: Publish verified image to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/production-demo-v1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          image=ghcr.io/pandiananand/talentsearch-demo
+          docker tag talentsearch-demo "$image:sha-$GITHUB_SHA"
+          docker tag talentsearch-demo "$image:azure-demo"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:azure-demo"
+          docker logout ghcr.io
       - if: always()
         run: docker logs talentsearch || true
       - if: always()
