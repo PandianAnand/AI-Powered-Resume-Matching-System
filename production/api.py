@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from production.data import generate
 from production.retrieval import DenseIndex, Engine, Reranker
 from production.metrics import Metrics
+from production.limits import TokenBucket
 
 log = logging.getLogger(__name__)
 class SearchRequest(BaseModel):
@@ -34,6 +35,7 @@ def create_app(factory=default_engine):
     @asynccontextmanager
     async def lifespan(app):
         app.state.metrics = Metrics()
+        app.state.limiter = TokenBucket(int(os.getenv('SEARCHES_PER_MINUTE','0')), burst=8)
         app.state.engine = factory()
         try:
             yield
@@ -56,6 +58,8 @@ def create_app(factory=default_engine):
         return {"status":"ok", "records":len(app.state.engine.records), "synthetic":True}
     @app.post("/v1/search")
     def search(body: SearchRequest):
+        if not app.state.limiter.allow():
+            raise HTTPException(429, 'Public demo rate limit reached; retry shortly', headers={'Retry-After':'5'})
         if not slots.acquire(blocking=False):
             app.state.metrics.finish(body.method, "overload", 0, admitted=False)
             raise HTTPException(503, "Search capacity reached; retry later", headers={"Retry-After":"1"})

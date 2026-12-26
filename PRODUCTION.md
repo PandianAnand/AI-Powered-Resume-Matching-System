@@ -10,11 +10,11 @@ pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt -r requirements-test.txt
 python -m uvicorn production.api:app --host 127.0.0.1 --port 8000 --workers 1
 ```
-First startup downloads MiniLM and the MS MARCO cross-encoder and indexes the synthetic corpus. Internet access and sufficient memory are required. Open http://localhost:8000 and /docs. Stop the server before running integration tests if sharing the same database.
+For a local Python run, first startup downloads MiniLM and the MS MARCO cross-encoder and indexes the synthetic corpus. Internet access and sufficient memory are required. Open http://localhost:8000 and /docs. Stop the server before running integration tests if sharing the same database.
 
 ```sh
 docker build -t talentsearch-demo .
-docker run --rm -p 127.0.0.1:8000:8000 -v talentsearch-runtime:/app/runtime -v talentsearch-model:/app/cache talentsearch-demo
+docker run --rm -p 127.0.0.1:8000:8000 talentsearch-demo
 ```
 For hosted demos, deploy this Dockerfile as a single Linux instance on a container host, use HTTPS, expose only the application port, set PORT if required, configure persistent storage for runtime and model cache, and set startup timeout to accommodate indexing. Do not expose the database. Set platform rate limits and budgets before public exposure. Deployment has not been performed; no cloud account or URL is implied.
 
@@ -45,3 +45,6 @@ The reranked mode applies a CPU MS MARCO MiniLM cross-encoder to the top 50 hybr
 GET /metrics returns bounded counters, successful-request latency buckets and cache statistics. GET /dashboard displays them with five-second refresh. Metrics reset on restart, omit validation failures and do not include raw queries. No external monitoring stack or public access control is configured; restrict access and rate-limit before public exposure. Tests cover cache eviction, reranking, overload and recovery, and real model/index reload.
 
 GitHub Actions runs coverage and real HTTP benchmarks and uploads artifacts named unit-coverage and measured-benchmark. The run summary prints measured quality and latency; reports also capture runner CPU, memory, dependencies and startup time. The varied-query workload appends unique markers to avoid exact ranking-cache hits; it is not a realistic production traffic distribution. CI measurements are local runner measurements, not cloud deployment metrics. The benchmark still uses synthetic rule-based relevance labels; independent adjudication and a separate test set remain outstanding.
+
+## Cloud deployment
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the Render Blueprint, Docker image warmup, rate limits, deployment verification and cost controls. No live service is provisioned by these repository changes.
