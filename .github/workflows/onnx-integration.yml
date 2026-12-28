@@ -1,0 +1,60 @@
+name: Integrated ONNX service benchmark
+on:
+  push:
+    branches: [production-demo-v1]
+    paths:
+      - production/onnx_backend.py
+      - production/export_onnx.py
+      - production/integration_benchmark.py
+      - production/retrieval.py
+      - production/api.py
+      - tests/test_onnx_bundle.py
+      - .github/workflows/onnx-integration.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt -r requirements-test.txt -r requirements-inference.txt
+      - run: python -m pytest -q
+      - name: Export and verify offline-capable model bundle
+        run: python -m production.export_onnx --out runner-models
+      - name: Benchmark all three real HTTP backends
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          mkdir -p integration-results
+          lscpu > integration-results/cpu.txt
+          free -h > integration-results/memory.txt
+          pip freeze > integration-results/dependencies.txt
+          python -m production.integration_benchmark --out integration-results --models runner-models
+          cat integration-results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integrated-onnx-results
+          path: |
+            integration-results/*.json
+            integration-results/*.md
+            integration-results/*.log
+            integration-results/*.txt
+          if-no-files-found: ignore
+      - name: Publish measured HTTP report
+        if: github.ref == 'refs/heads/production-demo-v1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr comment 1 --repo "$GITHUB_REPOSITORY" --body-file integration-results/report.md

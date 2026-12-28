@@ -1,0 +1,52 @@
+name: Inference optimization lab
+on:
+  push:
+    branches: [production-demo-v1]
+    paths:
+      - 'experiments/**'
+      - 'requirements-inference.txt'
+      - 'tests/test_batching.py'
+      - '.github/workflows/inference-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt -r requirements-test.txt -r requirements-inference.txt
+      - run: python -m pytest tests/test_batching.py -q
+      - name: Export and benchmark actual models
+        run: |
+          mkdir -p inference-results
+          lscpu > inference-results/cpu.txt
+          free -h > inference-results/memory.txt
+          pip freeze > inference-results/dependencies.txt
+          python -m experiments.inference_lab --out inference-results
+          cat inference-results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inference-lab-results
+          path: |
+            inference-results/*.json
+            inference-results/*.md
+            inference-results/*.txt
+          if-no-files-found: ignore
+      - name: Publish measured report
+        if: github.ref == 'refs/heads/production-demo-v1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr comment 1 --repo "$GITHUB_REPOSITORY" --body-file inference-results/report.md

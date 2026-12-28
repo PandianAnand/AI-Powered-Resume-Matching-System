@@ -1,0 +1,57 @@
+name: Production demo CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install fastapi==0.115.12 pydantic==2.11.4 -r requirements-test.txt
+      - run: python -m pytest -q --cov=production --cov-report=term-missing --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage
+          path: coverage.xml
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt -r requirements-test.txt
+      - run: RUN_MILVUS_INTEGRATION=1 python -m pytest -q
+      - name: Run actual HTTP benchmark
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          lscpu > reports/cpu.txt
+          free -h > reports/memory.txt
+          pip freeze > reports/dependencies.txt
+          start=$(date +%s)
+          python -m uvicorn production.api:app --host 127.0.0.1 --port 8000 > reports/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 300); do
+            if curl -fsS http://127.0.0.1:8000/health > reports/health.json 2>/dev/null; then break; fi
+            kill -0 "$pid"
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          echo $(($(date +%s)-start)) > reports/startup-seconds.txt
+          python -m production.benchmark --users 8 --requests 100 > reports/benchmark.json
+          python -m production.report reports/benchmark.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measured-benchmark
+          path: reports/
+          if-no-files-found: ignore

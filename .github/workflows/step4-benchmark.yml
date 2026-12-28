@@ -1,0 +1,48 @@
+name: Step 4 controlled benchmark
+on:
+  push:
+    branches: [production-demo-v1]
+    paths:
+      - production/step4.py
+      - tests/test_step4.py
+      - .github/workflows/step4-benchmark.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt -r requirements-test.txt
+      - run: python -m pytest tests/test_step4.py -q
+      - name: Run controlled local benchmarks
+        run: |
+          mkdir -p step4-results
+          lscpu > step4-results/cpu.txt
+          free -h > step4-results/memory.txt
+          pip freeze > step4-results/dependencies.txt
+          python -m production.step4 --out step4-results
+          cat step4-results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload measured results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: step4-measured-results
+          path: |
+            step4-results/*.json
+            step4-results/*.md
+            step4-results/*.txt
+            step4-results/*.log
+      - name: Publish measured report to draft pull request
+        if: github.ref == 'refs/heads/production-demo-v1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr comment 1 --repo "$GITHUB_REPOSITORY" --body-file step4-results/report.md

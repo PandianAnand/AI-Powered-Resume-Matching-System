@@ -1,0 +1,20 @@
+# Review the estimated monthly charge before approving this Blueprint.
+# One CPU instance only; synthetic dataset/model cache is baked into the image.
+services:
+  - type: web
+    name: talentsearch-demo
+    runtime: docker
+    plan: 1c-2g
+    region: oregon
+    branch: production-demo-v1
+    autoDeployTrigger: off
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: SEARCHES_PER_MINUTE
+        value: "30"
+      - key: CACHE_CAPACITY
+        value: "128"
