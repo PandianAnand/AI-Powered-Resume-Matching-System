@@ -28,8 +28,14 @@ class SearchRequest(BaseModel):
 
 def default_engine():
     records = generate()
-    reranker = Reranker()
-    return Engine(records, DenseIndex(records, os.getenv("DEMO_DB", "runtime/demo.db")), reranker)
+    backend = os.getenv("INFERENCE_BACKEND", "pytorch")
+    if backend not in ("pytorch", "onnx_fp32", "onnx_int8"):
+        raise ValueError("Invalid INFERENCE_BACKEND")
+    model_dir = os.getenv("ONNX_MODEL_DIR", "runtime/onnx")
+    reranker = Reranker(backend, model_dir)
+    engine = Engine(records, DenseIndex(records, os.getenv("DEMO_DB", "runtime/demo.db"), backend, model_dir), reranker)
+    engine.backend = backend
+    return engine
 
 def create_app(factory=default_engine):
     @asynccontextmanager
@@ -49,7 +55,7 @@ def create_app(factory=default_engine):
         return FileResponse(Path(__file__).with_name("dashboard.html"))
     @app.get("/metrics")
     def metrics():
-        return {**app.state.metrics.snapshot(), "cache": app.state.engine.cache_stats()}
+        return {**app.state.metrics.snapshot(), "cache": app.state.engine.cache_stats(), "inference_backend": getattr(app.state.engine, "backend", "custom")}
     @app.get("/", include_in_schema=False)
     def home():
         return FileResponse(Path(__file__).with_name("index.html"))

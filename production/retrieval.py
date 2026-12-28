@@ -43,16 +43,22 @@ def fuse(*rankings, k=60):
     return sorted(scores.items(), key=lambda p: (-p[1], p[0]))
 
 class DenseIndex:
-    def __init__(self, records, db):
+    def __init__(self, records, db, backend="pytorch", model_dir=None):
         from pymilvus import MilvusClient
-        from sentence_transformers import SentenceTransformer
         Path(db).parent.mkdir(parents=True, exist_ok=True)
         self.client = MilvusClient(db)
         self.cache = Cache(int(os.getenv('CACHE_CAPACITY', '128')))
-        fingerprint = hashlib.sha256(json.dumps([MODEL, records], sort_keys=True).encode()).hexdigest()[:20]
-        self.collection = 'fictional_' + fingerprint
         try:
-            self.model = SentenceTransformer(MODEL, device="cpu")
+            if backend == "pytorch":
+                from sentence_transformers import SentenceTransformer
+                self.model = SentenceTransformer(MODEL, device="cpu")
+                identity = MODEL
+            else:
+                from production.onnx_backend import OnnxModel
+                self.model = OnnxModel(model_dir, "embedding", backend)
+                identity = self.model.fingerprint
+            fingerprint = hashlib.sha256(json.dumps([identity, records], sort_keys=True).encode()).hexdigest()[:20]
+            self.collection = "fictional_" + fingerprint
             # Demo dataset and model are fixed. Rebuild an incomplete collection.
             if self.client.has_collection(self.collection):
                 if int(self.client.get_collection_stats(self.collection)["row_count"]) != len(records):
@@ -85,9 +91,13 @@ class DenseIndex:
         self.client.close()
 
 class Reranker:
-    def __init__(self):
-        from sentence_transformers import CrossEncoder
-        self.model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=512)
+    def __init__(self, backend="pytorch", model_dir=None):
+        if backend == "pytorch":
+            from sentence_transformers import CrossEncoder
+            self.model = CrossEncoder(RERANK_MODEL, device="cpu", max_length=512)
+        else:
+            from production.onnx_backend import OnnxModel
+            self.model = OnnxModel(model_dir, "reranking", backend)
     def rank(self, query, candidates):
         if not candidates:
             return []
